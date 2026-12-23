@@ -142,8 +142,17 @@ function dropStalePlan() {
 dropStalePlan();
 
 let lastTab = null;
+// The open tab lives here, not only in the address: the Claude app on phones can ignore links that change the hash.
+let currentTab = (location.hash || '#plan').slice(1);
+function go(tab) {
+  if (lastTab) tabScroll[lastTab] = scrollY;
+  currentTab = tab;
+  try { history.replaceState(null, '', '#' + tab); } catch {}
+  route();
+  window.scrollTo(0, tabScroll[currentTab] || 0);
+}
 function route() {
-  const tab = (location.hash || '#plan').slice(1);
+  const tab = currentTab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   const render = { plan: renderPlan, zakupy: renderShopping, gotowanie: renderCooking, lodowka: renderFridge, przepisy: renderRecipes, szybkie: renderQuick }[tab] || renderPlan;
   // Re-rendering after a tap must not throw the sideways rails back to their start.
@@ -1087,8 +1096,7 @@ function startNewPlan(consumeRest) {
     state.consumed = {};
   });
   closeSheet();
-  location.hash = '#plan';
-  route();
+  go('plan');
 }
 
 // Checking off a purchase: the bought amount (whole packages) goes into the fridge.
@@ -1221,7 +1229,7 @@ document.addEventListener('click', async (e) => {
       if (sheet.open) openRecipe(id);
       break;
     }
-    case 'show-favs': state.recipeFilter = 'fav'; state.recipeLimit = 40; location.hash = '#przepisy'; return;
+    case 'show-favs': state.recipeFilter = 'fav'; state.recipeLimit = 40; go('przepisy'); return;
     case 'clear-taste': readForm(); withUndo('Oceny zapomniane', () => { state.likes = {}; state.dislikes = {}; }); break;
     case 'clear-history': readForm(); withUndo('Historia wyczyszczona', () => { state.history = []; }); break;
     case 'rprice': state.recipePrice = el.dataset.v; state.recipeLimit = 40; break;
@@ -1304,29 +1312,47 @@ document.addEventListener('change', (e) => {
   route();
 });
 
-document.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (e.target.id === 'plan-form') {
+async function submitForm(form) {
+  if (form.id === 'plan-form') {
     if (busy) return;
     readForm();
-    await whileBusy(e.target.querySelector('button[type=submit]'), 'Układam plan…', makePlan);
+    await whileBusy(form.querySelector('button[type=submit]'), 'Układam plan…', makePlan);
     window.scrollTo(0, 0);
-  } else if (e.target.id === 'fridge-form') {
-    const first = fridgeMatches(e.target.q.value)[0];
-    if (first) return addToFridge(first.id, first.qty);
+  } else if (form.id === 'fridge-form') {
+    const first = fridgeMatches(form.q.value)[0];
+    if (first) addToFridge(first.id, first.qty);
     return;
   }
   route();
+}
+// The Claude app on phones shows the page in a frame that may block form submission, and then no submit event
+// ever fires. So the submit button and Enter run the form themselves, and the submit event is only a fallback.
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[type=submit]');
+  if (!btn?.form) return;
+  e.preventDefault();
+  submitForm(btn.form);
+});
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  submitForm(e.target);
 });
 
-// Enter in the "Czego nie jesz?" (What don't you eat?) field adds a product instead of building the plan right away.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.target.id !== 'avoid-q') return;
+  if (e.key !== 'Enter' || e.isComposing) return;
+  // Enter in the "Czego nie jesz?" (What don't you eat?) field adds a product instead of building the plan right away.
+  if (e.target.id === 'avoid-q') {
+    e.preventDefault();
+    readForm();
+    save();
+    route();
+    document.getElementById('avoid-q')?.focus();
+    return;
+  }
+  const form = e.target.form;
+  if (!form || e.target.tagName !== 'INPUT') return;
   e.preventDefault();
-  readForm();
-  save();
-  route();
-  document.getElementById('avoid-q')?.focus();
+  submitForm(form);
 });
 
 let searchTimer;
@@ -1352,10 +1378,17 @@ addEventListener('scroll', () => topBar.classList.toggle('scrolled', scrollY > 4
 document.addEventListener('toggle', (e) => { if (e.target.id === 'form-more') state.formMore = e.target.open; }, true);
 // Each tab keeps its own scroll position, like tabs on iOS.
 const tabScroll = {};
+// In-app links (#zakupy, #lodowka…) switch tabs directly instead of navigating.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented) return;
+  e.preventDefault();
+  if (a.dataset.action) return; // its own handler switches the tab
+  go(a.getAttribute('href').slice(1) || 'plan');
+}, true);
 window.addEventListener('hashchange', () => {
-  if (lastTab) tabScroll[lastTab] = scrollY;
-  route();
-  window.scrollTo(0, tabScroll[lastTab] || 0);
+  const tab = (location.hash || '#plan').slice(1);
+  if (tab !== currentTab) go(tab);
 });
 route();
 connectRemote();

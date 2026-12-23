@@ -449,7 +449,7 @@ function renderForm() {
       ${tasteNote()}
       ${historyNote()}
       </details>
-      <button class="btn primary block" type="submit">Ułóż plan</button>
+      <button class="btn primary block" type="button" data-action="make-plan">Ułóż plan</button>
       ${state.plan ? '<button class="btn ghost block" type="button" data-action="cancel-edit" style="margin-top:8px">Anuluj</button>' : ''}
     </form>
     ${Object.keys(state.fridge).length ? `<p class="muted small">🧊 Uwzględnimy to, co masz w <a href="#lodowka">lodówce</a> (${Object.keys(state.fridge).length} ${plural(Object.keys(state.fridge).length, 'produkt', 'produkty', 'produktów')}).</p>` : ''}
@@ -1149,7 +1149,8 @@ async function whileBusy(btn, label, work) {
   const old = btn?.innerHTML;
   if (btn) { btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); btn.innerHTML = `<span class="spinner" aria-hidden="true"></span>${label}`; }
   document.body.classList.add('busy');
-  await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+  // Let the spinner paint first; a frame the app hides may never get an animation frame, so don't wait for one long.
+  await new Promise((res) => { requestAnimationFrame(() => setTimeout(res, 0)); setTimeout(res, 50); });
   try { await work(); } finally {
     busy = false;
     document.body.classList.remove('busy');
@@ -1200,6 +1201,7 @@ document.addEventListener('click', async (e) => {
   if (['check', 'step-done', 'fridge-qty', 'cooked'].includes(a)) return; // handled by "change"
   const s = state.settings;
   switch (a) {
+    case 'make-plan': return submitForm(el.closest('form'));
     case 'preset': readForm(); s.budget = +el.dataset.v; break;
     case 'step': {
       readForm();
@@ -1316,7 +1318,7 @@ async function submitForm(form) {
   if (form.id === 'plan-form') {
     if (busy) return;
     readForm();
-    await whileBusy(form.querySelector('button[type=submit]'), 'Układam plan…', makePlan);
+    await whileBusy(form.querySelector('[data-action=make-plan]'), 'Układam plan…', makePlan);
     window.scrollTo(0, 0);
   } else if (form.id === 'fridge-form') {
     const first = fridgeMatches(form.q.value)[0];

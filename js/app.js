@@ -453,7 +453,7 @@ function renderForm() {
       ${state.plan ? '<button class="btn ghost block" type="button" data-action="cancel-edit" style="margin-top:8px">Anuluj</button>' : ''}
     </form>
     ${Object.keys(state.fridge).length ? `<p class="muted small">🧊 Uwzględnimy to, co masz w <a href="#lodowka">lodówce</a> (${Object.keys(state.fridge).length} ${plural(Object.keys(state.fridge).length, 'produkt', 'produkty', 'produktów')}).</p>` : ''}
-    <p class="muted small">Bez konta i bez reklam. Ceny z Biedronki online${PRICES_DATE ? ` (${new Date(PRICES_DATE).toLocaleDateString('pl-PL')})` : ''}.</p>`;
+    <p class="muted small">Bez konta i bez reklam. Ceny z Biedronki online${PRICES_DATE ? ` (${new Date(PRICES_DATE).toLocaleDateString('pl-PL')})` : ''}. Wersja ${APP_VERSION}.</p>`;
 }
 
 // One line of what's set under "Więcej ustawień" (More settings), so the closed section isn't a mystery.
@@ -1144,6 +1144,16 @@ function unconsumeBatch(key) {
 // Drawing a plan takes a few hundred ms. The button says so at once, the screen keeps responding
 // (the search runs in slices), and further taps on it wait until it's done.
 let busy = false;
+// Shown under the plan form, to tell which version a phone has loaded.
+const APP_VERSION = 47;
+
+// Errors show on screen: on a phone there is no console to read them from.
+function showError(err) {
+  const msg = String(err?.message || err || 'nieznany błąd').slice(0, 200);
+  toast(`Coś poszło nie tak: ${msg}`);
+}
+window.addEventListener('error', (e) => showError(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => showError(e.reason));
 async function whileBusy(btn, label, work) {
   busy = true;
   const old = btn?.innerHTML;
@@ -1151,7 +1161,7 @@ async function whileBusy(btn, label, work) {
   document.body.classList.add('busy');
   // Let the spinner paint first; a frame the app hides may never get an animation frame, so don't wait for one long.
   await new Promise((res) => { requestAnimationFrame(() => setTimeout(res, 0)); setTimeout(res, 50); });
-  try { await work(); } finally {
+  try { await work(); } catch (err) { showError(err); } finally {
     busy = false;
     document.body.classList.remove('busy');
     if (btn?.isConnected) { btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); btn.innerHTML = old; }
@@ -1316,7 +1326,7 @@ document.addEventListener('change', (e) => {
 
 async function submitForm(form) {
   if (form.id === 'plan-form') {
-    if (busy) return;
+    if (busy) return toast('Już układam plan, chwileczkę…');
     readForm();
     await whileBusy(form.querySelector('[data-action=make-plan]'), 'Układam plan…', makePlan);
     window.scrollTo(0, 0);
